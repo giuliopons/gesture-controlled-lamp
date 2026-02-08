@@ -1,37 +1,27 @@
 // gesture control
 
 #include "Adafruit_VL53L0X.h"
-#include <Adafruit_NeoPixel.h>
 
 Adafruit_VL53L0X lox = Adafruit_VL53L0X();
-Adafruit_NeoPixel pixels(3, 2, NEO_GRB + NEO_KHZ800);
 
 void setup() {
   Serial.begin(115200);
-  pixels.begin();
+  pinMode(DD5, OUTPUT); 
+  analogWrite(DD5, 0);
+ 
    if (!lox.begin()) {
     Serial.println(F("Failed to boot VL53L0X"));
     while(1);
   }
-
+  
 }
 
 void lights( int m ) {
-  pixels.clear();
-  pixels.show();
-
-
-  for(int i=0; i<m; i++) { // For each pixel...
-
-    pixels.setPixelColor(i, pixels.Color(0, 150, 0));
-
-    pixels.show();
-
-  }
 
 }
 
-
+unsigned long t0 =0;
+int prev = 0;
 
 void loop() {
 
@@ -40,23 +30,60 @@ void loop() {
 
   int d=0;
   if (measure.RangeStatus != 4) {  // phase failures have incorrect data
-    d = measure.RangeMilliMeter;
-    Serial.print("Distance (mm): "); Serial.print(d);
-  } else {
-    Serial.print(" out of range ");
-  }
-  if ( d < 150 ) d = 0;
-  if ( d > 300 ) d = 0;
-
-  if (d > 150 && d < 300) {
-    int m = map(d, 150, 300, 1, 4);
-    lights(m);
-    Serial.print(" ");
-    Serial.println(m);
+    // MEAN
+    for(int i = 0; i < 10; i++) {
+      d += measure.RangeMilliMeter;
+      delay(10);
+    }
+    d /= 10;
     
+    //Serial.print("Distance (mm): "); Serial.print(d);
+    if (t0 == 0 && d > 100 && d < 400) {
+      t0 = millis();
+    }
+
   } else {
-    lights(0);
+    //Serial.print(" out of range ");
+    t0 = 0;
   }
-  Serial.println();
+  if ( d < 100 ) d = 0;
+  if ( d > 400 ) d = 0;
+
+  if (d > 100 && d < 400) {
+
+    if (d < 150) d= 150;
+    if (d > 300) d= 300;
+    d = d/10 * 10;
+    int bulbPWM = map(d, 150, 300, 0, 255);
+    Serial.print(" PWM: "); 
+    Serial.print(bulbPWM);
+    if(millis() - t0 > 1000) {
+      Serial.print("  * " );
+      Serial.print(" prev: " );
+      Serial.print(prev);
+      Serial.print(" -> " );
+      Serial.print(bulbPWM);
+      Serial.print(" " );
+      if (prev > bulbPWM) {
+        for(int i=prev; i>=bulbPWM; i--) {
+          analogWrite(DD5, i);
+          Serial.print("+");
+          delay(5);
+        } 
+      } else {
+        for(int i=prev; i<=bulbPWM; i++) {
+          analogWrite(DD5, i);
+          Serial.print("-");
+          delay(5);
+        } 
+      }
+      
+      prev = bulbPWM;
+    }
+    Serial.println();
+  } else {
+    t0 = 0;
+  }
+  
 
 }
