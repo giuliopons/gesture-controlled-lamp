@@ -16,8 +16,14 @@ void setup() {
   analogWrite(DD5, 0);
  
    if (!lox.begin()) {
-    Serial.println(F("Failed to boot VL53L0X"));
-    while(1);
+    while(1) {
+      // error: no VL53L0X detected
+      // turn on off lamp
+      analogWrite(DD5, 255);
+      delay(1000);
+      analogWrite(DD5, 0);
+      delay(1000);
+    }
   }
   
 }
