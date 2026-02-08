@@ -6,11 +6,35 @@
 #include "Adafruit_VL53L0X.h"
 Adafruit_VL53L0X lox = Adafruit_VL53L0X();
 
-int last[10] = {0};
+// declare array of last 10 measures for moving average
+int last[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
-const int MAX = 400;
-const int MIN = 30;
-const int EDGE = 50;
+const int MAX = 600;
+const int MIN = 100;
+const int EDGE = 150;
+
+
+void setup() {
+  Serial.begin(115200);
+  delay(100);
+  Serial.println(F("Starting..."));
+  pinMode(9, OUTPUT); // Pin 9 is PWM on Timer1 and can be changed to go faster!
+  TCCR1B = (TCCR1B & 0b11111000) | 0x01; // faster: ~31 kHz
+
+  analogWrite(9, 0);
+   if (!lox.begin()) {
+    Serial.println(F("Failed to boot VL53L0X"));
+    while(1) {
+      // error: no VL53L0X detected
+      // turn on off lamp
+      analogWrite(9, 255);
+      delay(1000);
+      analogWrite(9, 0);
+      delay(1000);
+    }
+  }
+  
+}
 
 const uint8_t dimmer[256] = {
   0,
@@ -34,73 +58,52 @@ const uint8_t dimmer[256] = {
   160,190,220,255
 };
 
+
+unsigned long t0 =0;
+
 uint8_t currentPWM = 0;
 uint8_t targetPWM  = 0;
 
-unsigned long lastFade = 0;
-const unsigned long FADE_STEP_MS = 5;
-
-unsigned long t0 = 0;
 unsigned long c = 0;
-
-void setup() {
-  Serial.begin(115200);
-  delay(100);
-
-  pinMode(9, OUTPUT);
-  TCCR1B = (TCCR1B & 0b11111000) | 0x01; // Timer1 ~31 kHz
-  analogWrite(9, 0);
-
-  if (!lox.begin()) {
-    while (1) {
-      analogWrite(9, 255);
-      delay(1000);
-      analogWrite(9, 0);
-      delay(1000);
-    }
-  }
-}
-
 void loop() {
 
   VL53L0X_RangingMeasurementData_t measure;
   lox.rangingTest(&measure, false);
 
-  int d = 0;
-
+  int d=0;
   if (measure.RangeStatus != 4) {
-    last[c % 10] = measure.RangeMilliMeter;
+    // MEAN
+    int x = measure.RangeMilliMeter;
+     last[ c % 10 ] = x;
     c++;
-
-    for (int i = 0; i < 10; i++) d += last[i];
-    d /= 10;
-
+    d = 0;
+    for(int i=0; i<10; i++) {
+      d += last[i];
+    }
+    d = d/10;
     if (t0 == 0 && d > MIN && d < MAX) {
       t0 = millis();
     }
+
   } else {
     t0 = 0;
   }
-
-  if (d < MIN || d > MAX) {
-    targetPWM = 0;
+  if ( d < MIN || d > MAX) {
+    d = 0;
     t0 = 0;
   } else {
 
-    if (d < MIN + EDGE) d = MIN + EDGE;
-    if (d > MAX - EDGE) d = MAX - EDGE;
-
+    if (d < MIN + EDGE) d= MIN + EDGE;
+    if (d > MAX - EDGE) d= MAX - EDGE;
+    
     int idx = map(d, MIN + EDGE, MAX - EDGE, 0, 255);
     targetPWM = dimmer[idx];
-  }
 
-  // fade non bloccante
-  if (millis() - lastFade >= FADE_STEP_MS) {
-    lastFade = millis();
-
-    if (currentPWM < targetPWM) currentPWM++;
-    else if (currentPWM > targetPWM) currentPWM--;
-
-    analogWrite(9, currentPWM);
+    if(millis() - t0 > 1000) {
+      if (currentPWM < targetPWM) currentPWM++;
+        else if (currentPWM > targetPWM) currentPWM--;
+      analogWrite(9, currentPWM);
+      
+    }
   }
 }
