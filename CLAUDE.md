@@ -32,12 +32,12 @@ Articolo: https://www.barattalo.it/making/lampada-da-comodino-gesture-controlled
 |---|---|
 | oltre 600 mm | nessuno: la luce resta com'è |
 | sotto 150 mm | spegne |
-| 150-450 mm | dimmer, con la curva della tabella `dimmer[]` |
+| 150-450 mm | dimmer, con la curva di `brightness()` |
 | 450-600 mm | massimo |
  
 - La luce cambia solo quando la mano si ferma nel campo per mezzo secondo (`STILL_MM`, `STILL_MS`). Una mano che passa o si allontana non cambia nulla.
 - La regolazione non segue la mano in movimento: la mano si sposta, si ferma e la luce si adegua. È voluto.
-- La dissolvenza da 0 a 255 dura circa 2 secondi (`STEP_MS`) e non dipende dalla velocità del sensore.
+- La dissolvenza da spenta al massimo dura circa 2 secondi (`STEP_MS`) e non dipende dalla velocità del sensore.
 - Quando la mano esce, la luce mantiene l'ultimo livello. È voluto: non spegnerla.
 - All'accensione la luce è spenta.
 - Se il sensore non risponde all'avvio, la luce lampeggia ogni secondo.
@@ -47,7 +47,8 @@ Articolo: https://www.barattalo.it/making/lampada-da-comodino-gesture-controlled
 - **Stati del sensore:** `readDistance()` accetta `RangeStatus` 0 e 2. Su questa lampada la mano dà quasi sempre 2 (segnale debole) con distanze coerenti, il campo libero di solito 4. Accettando solo 0 la luce non si accende mai.
 - **Lettura non bloccante:** il sensore misura in modalità continua e `loop()` non lo aspetta. Con `rangingTest()` ogni giro dura circa 40 ms e la dissolvenza va a scatti.
 - **Distanza filtrata:** in `d += (x - d) / 8` la divisione intera ignora di proposito le variazioni sotto gli 8 mm, per evitare il tremolio a mano ferma.
-- **Tabella `dimmer[]`:** sta in flash (`PROGMEM`) e si legge con `pgm_read_byte()`.
+- **PWM a 14 bit:** `setup()` imposta Timer1 a 16384 livelli e 488 Hz. Con i 256 livelli di `analogWrite()` si vedono i gradini a luce bassa. Non usare `analogWrite()` sul pin 9.
+- **Dissolvenza sulla posizione:** si muove `currentPos` (0-255), non il PWM. Ogni passo vale circa +2% di luce, quindi il cambio appare uniforme.
 - **Semplicità:** una versione precedente, con più filtri sovrapposti, è stata scartata perché troppo complicata. Prima di aggiungere un controllo, verifica se basta cambiare una costante.
  
 ## Correzioni da fare
@@ -71,7 +72,7 @@ Limite: un oggetto appena appoggiato è indistinguibile da una mano, quindi può
  
 Cambiano il comportamento: chiedi conferma.
  
-- **Frequenza PWM:** `TCCR1B = (TCCR1B & 0b11111000) | 0x01;` in `setup()` porta il pin 9 a circa 31 kHz. Aggiungila solo se si nota sfarfallio, poi controlla regolazione della luce e temperatura del MOSFET.
+- **Frequenza PWM:** ora è 488 Hz. Se si nota sfarfallio si può alzare abbassando `PWM_TOP` (e `PWM_MIN` in proporzione), ma si perdono livelli. Controlla poi regolazione della luce e temperatura del MOSFET.
  
 ## Prove sulla lampada
  

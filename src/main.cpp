@@ -16,34 +16,23 @@ const int MAX = 600;     // farther than this: ignored
 // the light changes only when the hand stops
 const int STILL_MM = 40;
 const unsigned long STILL_MS = 500;
-const unsigned long STEP_MS = 8; // one PWM step, about 2 s from 0 to 255
+const unsigned long STEP_MS = 8; // one dimmer position, about 2 s from off to full light
 
-// from 2 to 255 every step is the same percentage, so the eye sees an even change
-// in flash, read it with pgm_read_byte()
-const uint8_t dimmer[256] PROGMEM = {
-    0,   0,   0,   0,   0,   0,   0,   0,   2,   2,   2,   2,   2,   2,   2,   2,
-    2,   2,   2,   2,   3,   3,   3,   3,   3,   3,   3,   3,   3,   3,   3,   3,
-    3,   3,   3,   3,   3,   4,   4,   4,   4,   4,   4,   4,   4,   4,   4,   4,
-    4,   4,   5,   5,   5,   5,   5,   5,   5,   5,   5,   5,   6,   6,   6,   6,
-    6,   6,   6,   6,   6,   7,   7,   7,   7,   7,   7,   7,   8,   8,   8,   8,
-    8,   8,   9,   9,   9,   9,   9,   9,  10,  10,  10,  10,  10,  11,  11,  11,
-   11,  11,  12,  12,  12,  12,  13,  13,  13,  13,  14,  14,  14,  15,  15,  15,
-   15,  16,  16,  16,  17,  17,  17,  18,  18,  18,  19,  19,  19,  20,  20,  21,
-   21,  22,  22,  22,  23,  23,  24,  24,  25,  25,  26,  26,  27,  27,  28,  28,
-   29,  29,  30,  31,  31,  32,  32,  33,  34,  34,  35,  36,  37,  37,  38,  39,
-   40,  40,  41,  42,  43,  44,  44,  45,  46,  47,  48,  49,  50,  51,  52,  53,
-   54,  55,  56,  57,  59,  60,  61,  62,  63,  65,  66,  67,  68,  70,  71,  73,
-   74,  76,  77,  79,  80,  82,  83,  85,  87,  88,  90,  92,  94,  96,  97,  99,
-  101, 103, 105, 108, 110, 112, 114, 116, 119, 121, 123, 126, 128, 131, 133, 136,
-  139, 142, 144, 147, 150, 153, 156, 159, 162, 166, 169, 172, 176, 179, 183, 186,
-  190, 194, 198, 201, 205, 210, 214, 218, 222, 227, 231, 236, 240, 245, 250, 255
-};
+// 14 bit PWM: 256 levels are too few, the steps are visible when the light is low
+const uint16_t PWM_TOP = 16383;
+const uint16_t PWM_MIN = 128; // lowest light
+
+// position on the dimmer (0-255) to PWM: every step is +2%, so the eye sees an even change
+uint16_t brightness(uint8_t pos) {
+  if (pos < 8) return 0;
+  return PWM_MIN * pow((float)PWM_TOP / PWM_MIN, (pos - 8) / 247.0) + 0.5;
+}
 
 int ref = 0;             // where the hand stopped
 unsigned long since = 0; // and when
 int d = 0;               // smoothed distance
-uint8_t currentPWM = 0;
-uint8_t targetPWM = 0;
+uint8_t currentPos = 0;  // dimmer position, 0-255
+uint8_t targetPos = 0;
 unsigned long lastStep = 0;
 
 void setup() {
@@ -52,12 +41,19 @@ void setup() {
   if (!lox.begin()) {
     Serial.println(F("Failed to boot VL53L0X"));
     while (1) { // blink: no sensor
-      analogWrite(LED, 255);
+      digitalWrite(LED, HIGH);
       delay(1000);
-      analogWrite(LED, 0);
+      digitalWrite(LED, LOW);
       delay(1000);
     }
   }
+
+  // Timer1 on pin 9: phase correct, 14 bit, 488 Hz. Don't use analogWrite() on this pin
+  OCR1A = 0;
+  TCCR1A = _BV(COM1A1) | _BV(WGM11);
+  TCCR1B = _BV(WGM13) | _BV(CS10);
+  ICR1 = PWM_TOP; // can be written only after the mode is set
+
   lox.startRangeContinuous();
 }
 
@@ -74,17 +70,17 @@ void loop() {
   unsigned long now = millis();
 
   // light: one step at a time towards the target
-  if (currentPWM != targetPWM && now - lastStep >= STEP_MS) {
+  if (currentPos != targetPos && now - lastStep >= STEP_MS) {
     lastStep = now;
-    currentPWM += currentPWM < targetPWM ? 1 : -1;
-    analogWrite(LED, currentPWM);
+    currentPos += currentPos < targetPos ? 1 : -1;
+    OCR1A = brightness(currentPos);
   }
 
   if (!lox.isRangeComplete()) return;
   int x = readDistance();
 
   if (x > MAX) {            // no hand: keep the light as it is
-    targetPWM = currentPWM;
+    targetPos = currentPos;
     ref = x;
     since = now;
   } else if (abs(x - ref) > STILL_MM) { // hand moving: wait for it to stop
@@ -93,8 +89,7 @@ void loop() {
   } else {
     d += (x - d) / 8;       // integer division also hides changes under 8 mm
     if (now - since >= STILL_MS) {
-      int idx = map(constrain(d, OFF_MAX, ON_MIN), OFF_MAX, ON_MIN, 0, 255);
-      targetPWM = pgm_read_byte(&dimmer[idx]);
+      targetPos = map(constrain(d, OFF_MAX, ON_MIN), OFF_MAX, ON_MIN, 0, 255);
     }
   }
 }
