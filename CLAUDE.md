@@ -31,8 +31,8 @@ Articolo: https://www.barattalo.it/making/lampada-da-comodino-gesture-controlled
 | Distanza della mano | Effetto |
 |---|---|
 | oltre 600 mm | nessuno: la luce resta com'è |
-| sotto 250 mm | spegne |
-| 250-450 mm | dimmer, con la curva della tabella `dimmer[]` |
+| sotto 150 mm | spegne |
+| 150-450 mm | dimmer, con la curva della tabella `dimmer[]` |
 | 450-600 mm | massimo |
  
 - La luce cambia solo quando la mano si ferma nel campo per mezzo secondo (`STILL_MM`, `STILL_MS`). Una mano che passa o si allontana non cambia nulla.
@@ -56,7 +56,7 @@ Togli ogni voce quando è fatta e verificata.
  
 ### Gli oggetti fermi comandano la luce
  
-Il sensore guarda in avanti. Un libro o un cuscino fermo entro 60 cm viene trattato come una mano e, dopo mezzo secondo, cambia la luce. Sotto i 25 cm la spegne e può impedire di riaccenderla.
+Il sensore guarda in avanti. Un libro o un cuscino fermo entro 60 cm viene trattato come una mano e, dopo mezzo secondo, cambia la luce. Sotto i 15 cm la spegne e può impedire di riaccenderla.
  
 Soluzione proposta, usando `ref` (dove si è fermato qualcosa) e `since` (da quando):
  
@@ -75,7 +75,7 @@ Cambiano il comportamento: chiedi conferma.
  
 ## Prove sulla lampada
  
-1. Mano ferma a 10, 35 e 50 cm per almeno 3 secondi: spenta, luce bassa senza tremolio, massimo.
+1. Mano ferma a 10, 25 e 50 cm per almeno 3 secondi: spenta, luce bassa senza tremolio, massimo.
 2. Mano che attraversa il campo senza fermarsi: nessun cambiamento.
 3. Mano tolta a metà regolazione, di lato o all'indietro: la luce resta al livello raggiunto.
 4. Sensore scollegato all'avvio: la luce lampeggia.
