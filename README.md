@@ -2,7 +2,7 @@
 
 A bedside reading lamp you switch on, dim and switch off by holding your hand in front of it, without touching anything. It uses an Arduino Nano compatible board and a time-of-flight distance sensor.
 
-<img src="images/lamp.png" alt="Black 3D printed lamp on a bedside table, with the distance sensor between the two uprights" width="350">
+<img src="images/lamp.png" alt="Black 3D printed lamp on a bedside table, switched off on the left and on at the right, with the distance sensor between the two uprights" width="700">
 
 The full story of the build is on my blog (in Italian): [Lampada da comodino gesture controlled con Arduino Nano e sensore TOF](https://www.barattalo.it/making/lampada-da-comodino-gesture-controlled-con-arduino-nano-e-sensore-tof/)
 
@@ -90,7 +90,7 @@ The sensor sits between the two uprights, with its pins at the top. Its seat is 
 
 ## Credits
 
-The 3D parts are based on [this lamp](https://www.thingiverse.com/thing:4179301) by **seabirdhh** on Thingiverse, licensed under [Creative Commons - Attribution](https://creativecommons.org/licenses/by/4.0/). Changes from the original: the head has been modified.
+The 3D parts are based on [this lamp](https://www.thingiverse.com/thing:4179301) by **seabirdhh** on Thingiverse, licensed under [Creative Commons - Attribution](https://creativecommons.org/licenses/by/4.0/). Changes from the original: the head has been modified and the uprights have a seat for the distance sensor.
 
 ## License
 
