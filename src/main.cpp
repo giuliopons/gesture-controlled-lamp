@@ -9,9 +9,18 @@ Adafruit_VL53L0X lox = Adafruit_VL53L0X();
 // declare array of last 10 measures for moving average
 int last[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
-const int MAX = 600;
-const int MIN = 100;
-const int EDGE = 150;
+// hand distances, in mm
+const int MAX = 600;     // farther than this: ignored
+const int MIN = 0;       // a hand close to the sensor turns the light off too
+const int OFF_MAX = 250; // up to here: off
+const int ON_MIN = 450;  // from here: full light, dimmer in between
+const uint8_t MAX_INVALID = 5; // consecutive bad readings before the field is considered free
+const unsigned long FADE_MS = 2000; // fade time from 0 to 255
+// the light moves only while the hand is almost still, so pulling it away changes nothing
+const int STILL_MM = 30;
+const unsigned long STILL_MS = 250;
+const int LEVEL_MM = 5; // smaller changes of the mean distance don't change the level
+const unsigned long SENSOR_TIMEOUT_MS = 200; // measure never completed: start another one
 
 
 void setup() {
@@ -19,7 +28,7 @@ void setup() {
   delay(100);
   Serial.println(F("Starting..."));
   pinMode(9, OUTPUT); // Pin 9 is PWM on Timer1 and can be changed to go faster!
-  TCCR1B = (TCCR1B & 0b11111000) | 0x01; // faster: ~31 kHz
+  //TCCR1B = (TCCR1B & 0b11111000) | 0x01; // faster: ~31 kHz
 
   analogWrite(9, 0);
    if (!lox.begin()) {
@@ -36,7 +45,8 @@ void setup() {
   
 }
 
-const uint8_t dimmer[256] = {
+// in flash, read it with pgm_read_byte()
+const uint8_t dimmer[256] PROGMEM = {
   0,
   0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
   2,2,2,2,2,2,2,2,2,2,2,3,3,3,3,3,
@@ -65,45 +75,95 @@ uint8_t currentPWM = 0;
 uint8_t targetPWM  = 0;
 
 unsigned long c = 0;
+uint8_t invalidCount = 0;
+int stillRef = 0;             // distance where the hand stopped
+unsigned long stillSince = 0; // and when
+int levelRef = 0;             // distance that set the current level
+unsigned long lastFade = 0;
+unsigned long fadeRest = 0; // remainder of the fade division, keeps FADE_MS accurate
+bool fading = false;          // true while the light can move towards targetPWM
+bool measuring = false;
+unsigned long measureStart = 0;
+
+// moves the light one small step at a time, independently from the sensor
+void updateFade() {
+  unsigned long now = millis();
+  unsigned long elapsed = now - lastFade;
+  lastFade = now;
+  if (!fading || currentPWM == targetPWM) {
+    fadeRest = 0;
+    return;
+  }
+  fadeRest += elapsed * 255;
+  unsigned long steps = fadeRest / FADE_MS;
+  fadeRest %= FADE_MS;
+  if (steps == 0) return;
+  if (currentPWM < targetPWM) currentPWM += min(steps, (unsigned long)(targetPWM - currentPWM));
+    else currentPWM -= min(steps, (unsigned long)(currentPWM - targetPWM));
+  analogWrite(9, currentPWM);
+}
+
 void loop() {
 
-  VL53L0X_RangingMeasurementData_t measure;
-  lox.rangingTest(&measure, false);
+  updateFade();
 
-  int d=0;
-  if (measure.RangeStatus != 4) {
-    // MEAN
-    int x = measure.RangeMilliMeter;
-     last[ c % 10 ] = x;
-    c++;
-    d = 0;
-    for(int i=0; i<10; i++) {
-      d += last[i];
-    }
-    d = d/10;
-    if (t0 == 0 && d > MIN && d < MAX) {
-      t0 = millis();
-    }
-
-  } else {
-    t0 = 0;
+  // the measure runs in background, so the fade is not blocked
+  unsigned long now = millis();
+  if (!measuring) {
+    measuring = true;
+    measureStart = now;
+    lox.startRange();
+    return;
   }
-  if ( d < MIN || d > MAX) {
-    d = 0;
+  bool timeout = now - measureStart > SENSOR_TIMEOUT_MS;
+  if (!timeout && !lox.isRangeComplete()) return;
+  measuring = false;
+
+  uint16_t mm = timeout ? 0xffff : lox.readRangeResult(); // 0xffff: error or nothing in sight
+  uint8_t status = lox.readRangeStatus();
+  // status 2 (weak signal) is what this sensor reports for a hand, with good distances
+  bool valid = mm != 0xffff && (status == 0 || status == 2);
+
+  if (!valid) {
+    fading = false; // the light stays as it is
+    // a few bad readings don't restart the wait
+    if (invalidCount < MAX_INVALID) invalidCount++;
+    if (invalidCount == MAX_INVALID) t0 = 0;
+    return;
+  }
+  invalidCount = 0;
+
+  // MEAN
+  int x = mm;
+  if (abs(x - stillRef) > STILL_MM) {
+    stillRef = x;
+    stillSince = now;
+  }
+  last[ c % 10 ] = x;
+  c++;
+  int d = 0;
+  for(int i=0; i<10; i++) {
+    d += last[i];
+  }
+  d = d/10;
+  if (t0 == 0 && d >= MIN && d <= MAX) {
+    t0 = now;
+  }
+
+  if (d < MIN || d > MAX) {
     t0 = 0;
-  } else {
-
-    if (d < MIN + EDGE) d= MIN + EDGE;
-    if (d > MAX - EDGE) d= MAX - EDGE;
-    
-    int idx = map(d, MIN + EDGE, MAX - EDGE, 0, 255);
-    targetPWM = dimmer[idx];
-
-    if(millis() - t0 > 1000) {
-      if (currentPWM < targetPWM) currentPWM++;
-        else if (currentPWM > targetPWM) currentPWM--;
-      analogWrite(9, currentPWM);
-      
+    fading = false;
+  } else if (x < MIN || x > MAX) {
+    // the hand is leaving: the mean is still in range for a while
+    fading = false;
+  } else if (now - t0 > 1000 && now - stillSince >= STILL_MS) {
+    // new level only from a still hand, then the fade goes on even if the hand trembles
+    d = constrain(d, OFF_MAX, ON_MIN);
+    // the two ends are always reached, or full light could stop just below the maximum
+    if (abs(d - levelRef) > LEVEL_MM || d == OFF_MAX || d == ON_MIN) {
+      levelRef = d;
+      targetPWM = pgm_read_byte(&dimmer[map(d, OFF_MAX, ON_MIN, 0, 255)]);
     }
+    fading = true;
   }
 }
