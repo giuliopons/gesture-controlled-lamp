@@ -90,4 +90,9 @@ The sensor sits between the two uprights, with its pins at the top. Its seat is 
 
 ## Credits
 
-The 3D parts are based on [this lamp on Thingiverse](https://www.thingiverse.com/thing:4179301), with a modified head.
+The 3D parts are based on [this lamp](https://www.thingiverse.com/thing:4179301) by **seabirdhh** on Thingiverse, licensed under [Creative Commons - Attribution](https://creativecommons.org/licenses/by/4.0/). Changes from the original: the head has been modified.
+
+## License
+
+- **Code:** [MIT license](LICENSE).
+- **3D printed parts:** [Creative Commons - Attribution](https://creativecommons.org/licenses/by/4.0/), like the original. If you share them, credit seabirdhh too.
