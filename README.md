@@ -36,6 +36,10 @@ If the lamp blinks once every two seconds at power-on, the sensor is not respond
 
 ## Wiring
 
+![Wiring diagram: power supply, buck converter, Supermini Nano, MOSFET, spotlight and distance sensor](images/wiring.png)
+
+Buck converters differ: before connecting yours, check the IN, OUT, + and - markings on the board, and measure 5 V at the output.
+
 | From | To |
 |---|---|
 | Nano D9 | MOSFET gate, through the 220 ohm resistor |
