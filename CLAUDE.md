@@ -35,75 +35,52 @@ Articolo: https://www.barattalo.it/making/lampada-da-comodino-gesture-controlled
 | 250-450 mm | dimmer, con la curva della tabella `dimmer[]` |
 | 450-600 mm | massimo |
  
-- La mano deve restare nel campo per 1 secondo prima che la luce cambi.
+- La luce cambia solo quando la mano si ferma nel campo per mezzo secondo (`STILL_MM`, `STILL_MS`). Una mano che passa o si allontana non cambia nulla.
+- La regolazione non segue la mano in movimento: la mano si sposta, si ferma e la luce si adegua. È voluto.
+- La dissolvenza da 0 a 255 dura circa 2 secondi (`STEP_MS`) e non dipende dalla velocità del sensore.
 - Quando la mano esce, la luce mantiene l'ultimo livello. È voluto: non spegnerla.
 - All'accensione la luce è spenta.
 - Se il sensore non risponde all'avvio, la luce lampeggia ogni secondo.
  
+## Scelte da non annullare
+ 
+- **Stati del sensore:** `readDistance()` accetta `RangeStatus` 0 e 2. Su questa lampada la mano dà quasi sempre 2 (segnale debole) con distanze coerenti, il campo libero di solito 4. Accettando solo 0 la luce non si accende mai.
+- **Lettura non bloccante:** il sensore misura in modalità continua e `loop()` non lo aspetta. Con `rangingTest()` ogni giro dura circa 40 ms e la dissolvenza va a scatti.
+- **Distanza filtrata:** in `d += (x - d) / 8` la divisione intera ignora di proposito le variazioni sotto gli 8 mm, per evitare il tremolio a mano ferma.
+- **Tabella `dimmer[]`:** sta in flash (`PROGMEM`) e si legge con `pgm_read_byte()`.
+- **Semplicità:** una versione precedente, con più filtri sovrapposti, è stata scartata perché troppo complicata. Prima di aggiungere un controllo, verifica se basta cambiare una costante.
+ 
 ## Correzioni da fare
  
-In ordine di priorità. Togli ogni voce quando è fatta e verificata.
+Togli ogni voce quando è fatta e verificata.
  
-### 1. Gli oggetti fermi comandano la luce
+### Gli oggetti fermi comandano la luce
  
-Il sensore guarda in avanti. Un libro o un cuscino fermo tra 10 e 60 cm viene trattato come una mano e, dopo un secondo, cambia la luce.
+Il sensore guarda in avanti. Un libro o un cuscino fermo entro 60 cm viene trattato come una mano e, dopo mezzo secondo, cambia la luce. Sotto i 25 cm la spegne e può impedire di riaccenderla.
  
-Soluzione proposta:
+Soluzione proposta, usando `ref` (dove si è fermato qualcosa) e `since` (da quando):
  
-- Se la distanza resta stabile (circa ±20 mm) per 5 secondi, memorizzala come **sfondo** e smetti di aggiornare la luce.
+- Se qualcosa resta fermo per 5 secondi, memorizza la distanza come **sfondo** e smetti di aggiornare la luce.
 - Ignora le letture vicine allo sfondo.
-- Torna ad ascoltare quando il campo si libera, oppure quando la distanza si scosta dallo sfondo di oltre 80 mm (una mano passata davanti all'oggetto). Riparte allora l'attesa di 1 secondo.
+- Torna ad ascoltare quando il campo si libera, oppure quando la distanza si scosta dallo sfondo di oltre 80 mm (una mano passata davanti all'oggetto). Riparte allora l'attesa di mezzo secondo.
 - Se all'avvio c'è già qualcosa nel campo, trattalo subito come sfondo.
  
-Limite: un oggetto appena appoggiato è indistinguibile da una mano, quindi può cambiare la luce una volta, ma non deve continuare a farlo. I valori 20 mm, 5 s e 80 mm sono ipotesi da tarare sulla lampada.
- 
-### 2. Letture non valide accettate
- 
-Il codice scarta solo `RangeStatus == 4`, ma anche gli altri valori diversi da 0 indicano una misura inaffidabile.
- 
-- Accetta solo `RangeStatus` 0 e 2. Misurato sulla lampada: la mano dà sempre 2 (segnale debole) con distanze coerenti, il campo libero dà 4. Con il solo 0 la luce non si accende mai.
-- Una singola lettura scartata non deve azzerare l'attesa di 1 secondo: considera il campo libero solo dopo alcune letture non valide consecutive (per esempio 5).
- 
-### 3. Overflow nella media
- 
-`d` è un `int`, che su AVR ha 16 bit (massimo 32767), e somma 10 letture. Con valori anomali intorno a 8190 bastano 5 letture per superarlo.
- 
-- Usa una variabile `long` separata per la somma.
- 
-### 4. L'attesa di 1 secondo salta ai bordi
- 
-`t0` parte con `d > MIN && d < MAX`, ma viene azzerato con `d < MIN || d > MAX`. A 100 o 600 mm esatti `t0` resta 0, `millis() - t0 > 1000` è già vero e la luce si muove subito.
- 
-- Usa `d >= MIN && d <= MAX` nel controllo che avvia `t0`.
-- Meglio ancora: usa un booleano esplicito per lo stato, invece di `t0 == 0`.
- 
-### 5. Media sporca all'ingresso della mano
- 
-`last[]` parte da zeri e non viene svuotato quando la mano esce, quindi le prime medie mescolano dati vecchi. L'attesa di 1 secondo di solito lo nasconde.
- 
-- Svuota il buffer quando il campo si libera e dividi per il numero di letture presenti, non sempre per 10.
- 
-### 6. Tabella `dimmer[]` in RAM
- 
-Su AVR un array `const` globale occupa comunque RAM: qui 256 byte su 2048.
- 
-- Spostala in flash con `PROGMEM` e leggila con `pgm_read_byte()`.
+Limite: un oggetto appena appoggiato è indistinguibile da una mano, quindi può cambiare la luce una volta, ma non deve continuare a farlo. I valori 5 s e 80 mm sono ipotesi da tarare sulla lampada.
  
 ## Miglioramenti da concordare prima
  
 Cambiano il comportamento: chiedi conferma.
  
-- **Velocità della dissolvenza:** la luce cambia di un passo per lettura, quindi dipende dal sensore. Con letture da circa 30 ms, da 0 a 255 servono circa 8 secondi. Si può legare a `millis()`.
-- **Frequenza PWM:** la riga `TCCR1B` commentata porta il pin 9 a circa 31 kHz. Attivala solo se si nota sfarfallio, poi controlla regolazione della luce e temperatura del MOSFET.
+- **Frequenza PWM:** `TCCR1B = (TCCR1B & 0b11111000) | 0x01;` in `setup()` porta il pin 9 a circa 31 kHz. Aggiungila solo se si nota sfarfallio, poi controlla regolazione della luce e temperatura del MOSFET.
  
 ## Prove sulla lampada
  
-1. Mano a 15, 35 e 55 cm per almeno 2 secondi: spenta, luce bassa, massimo.
-2. Mano che attraversa il campo in meno di 1 secondo: nessun cambiamento.
-3. Mano tolta a metà regolazione: la luce resta al livello raggiunto.
-4. Libro fermo a 40 cm: dopo il blocco la luce non cambia più, e una mano davanti al libro funziona ancora.
-5. Accensione con un oggetto già davanti: la luce resta spenta.
-6. Sensore scollegato all'avvio: la luce lampeggia.
+1. Mano ferma a 10, 35 e 50 cm per almeno 3 secondi: spenta, luce bassa senza tremolio, massimo.
+2. Mano che attraversa il campo senza fermarsi: nessun cambiamento.
+3. Mano tolta a metà regolazione, di lato o all'indietro: la luce resta al livello raggiunto.
+4. Sensore scollegato all'avvio: la luce lampeggia.
+5. Dopo la correzione sugli oggetti fermi, libro fermo a 40 cm: dopo il blocco la luce non cambia più, e una mano davanti al libro funziona ancora.
+6. Dopo la stessa correzione, accensione con un oggetto già davanti: la luce resta spenta.
  
 ## Parti stampate
  
